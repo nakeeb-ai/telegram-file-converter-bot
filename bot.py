@@ -578,7 +578,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     log.info("البوت يعمل الآن (polling)...")
-    app.run_polling(drop_pending_updates=True)
+    app.run_polling()  # تُسلَّم الرسائل المؤقتة بعد إعادة التشغيل الآلي على GitHub Actions
 
 
 if __name__ == "__main__":

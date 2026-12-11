@@ -1,0 +1,43 @@
+name: Run Telegram Bot
+
+# يشغّل البوت مباشرة من GitHub (بدون سيرفر خارجي).
+# إعادة تشغيل تلقائية كل 6 ساعات (الحد الأقصى لتشغيلة واحدة)،
+# والتزامن يضمن وجود نسخة واحدة فقط من البوت في أي لحظة.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # كل 6 ساعات
+  workflow_dispatch:          # تشغيل يدوي من تبويب Actions
+
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: true    # أوقف النسخة القديمة عند بدء جديدة
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355      # أقل من حد 360 دقيقة
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libreoffice \
+            tesseract-ocr tesseract-ocr-all \
+            fonts-noto fonts-noto-cjk fonts-noto-core \
+            fonts-noto-naskh-arabic fonts-noto-ui-core fonts-amiri
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run bot (polling)
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: python bot.py
