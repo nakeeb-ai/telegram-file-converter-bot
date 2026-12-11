@@ -103,7 +103,7 @@ def test_txt_to_pdf_preserves_arabic(tmp_path):
         text = "".join(p.get_text() for p in pdf)
     # PDF text extraction may reorder RTL glyphs; verify Arabic codepoints survive.
     assert "Hello World" in text
-    assert any("\\u0600" <= char <= "\\u06ff" for char in text)
+    assert any(0x0600 <= ord(char) <= 0x06FF for char in text)
 
 
 # ---------- PDF ----------
