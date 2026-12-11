@@ -22,6 +22,7 @@
 
 import asyncio
 import csv
+import gc
 import logging
 import os
 import shutil
@@ -62,6 +63,8 @@ CONVERT_TIMEOUT = 240                 # مهلة التحويل بالثواني
 MAX_CONCURRENT = 2                    # عدد التحويلات المتزامنة
 OCR_LANGS = os.getenv("OCR_LANGS", "ara+eng")
 MAX_PAGES = int(os.getenv("MAX_PAGES", "300"))
+MAX_OCR_PAGES = int(os.getenv("MAX_OCR_PAGES", "1000"))
+OCR_BATCH_PAGES = max(1, int(os.getenv("OCR_BATCH_PAGES", "20")))
 DPI = 200                             # دقة تحويل الصفحات إلى صور
 
 logging.basicConfig(
@@ -160,35 +163,49 @@ def page_has_text(pdf: Path) -> bool:
     return len(sample.strip()) > 50
 
 
-def ocr_pdf_pages(pdf: Path, outdir: Path) -> list[str]:
-    """OCR لكل صفحات PDF (يستخدم لغات OCR_LANGS: ara+eng افتراضياً)."""
-    texts = []
+def ocr_pdf_pages(pdf: Path, outdir: Path):
+    """OCR متدفق صفحة بصفحة لتقليل الذاكرة، مع تجميع العمل في دفعات."""
     with fitz.open(pdf) as doc:
-        if len(doc) > MAX_PAGES:
-            raise ValueError(f"عدد الصفحات ({len(doc)}) يتجاوز الحد ({MAX_PAGES}) للـ OCR.")
-        for page in doc:
-            pix = page.get_pixmap(dpi=DPI)
+        total = len(doc)
+        if total > MAX_OCR_PAGES:
+            raise ValueError(
+                f"عدد الصفحات ({total}) يتجاوز الحد الأقصى لـ OCR ({MAX_OCR_PAGES}). "
+                "قسّم الملف إلى أجزاء أصغر."
+            )
+        for index in range(total):
+            page = doc.load_page(index)
+            pix = page.get_pixmap(dpi=DPI, alpha=False)
             img_path = outdir / f"ocr_{uuid.uuid4().hex}.png"
-            pix.save(str(img_path))
-            texts.append(ocr_image(str(img_path), lang=OCR_LANGS))
-            img_path.unlink(missing_ok=True)
-    return texts
+            try:
+                pix.save(str(img_path))
+                del pix
+                text = ocr_image(str(img_path), lang=OCR_LANGS)
+            finally:
+                img_path.unlink(missing_ok=True)
+            yield index + 1, total, text
+            if (index + 1) % OCR_BATCH_PAGES == 0:
+                gc.collect()
+        gc.collect()
 
 
-def pdf_to_docx(src: Path, outdir: Path) -> Path:
-    """PDF -> Word عبر pdf2docx (يحافظ على التنسيق والتخطيط والنص بأي لغة)."""
+def pdf_to_docx(src: Path, outdir: Path, progress_callback=None) -> Path:
+    """PDF -> Word؛ OCR متدفق للملفات الممسوحة مع دعم الملفات الطويلة."""
     out = outdir / (src.stem + ".docx")
     if page_has_text(src):
         cv = Converter(str(src))
-        cv.convert(str(out))
-        cv.close()
+        try:
+            cv.convert(str(out))
+        finally:
+            cv.close()
         return out
-    # ملف ممسوح ضوئياً: OCR ثم بناء Word
     log.info("PDF بلا طبقة نصية، جارٍ OCR: %s", src.name)
     doc = Document()
-    for text in ocr_pdf_pages(src, outdir):
+    for done, total, text in ocr_pdf_pages(src, outdir):
         doc.add_paragraph(text)
-        doc.add_page_break()
+        if done < total:
+            doc.add_page_break()
+        if progress_callback and (done % OCR_BATCH_PAGES == 0 or done == total):
+            progress_callback(done, total)
     doc.save(out)
     return out
 
@@ -371,7 +388,7 @@ CUSTOM = {
 }
 
 
-def convert(src: Path, target: str) -> Path:
+def convert(src: Path, target: str, progress_callback=None) -> Path:
     """نقطة الدخول الموحدة: يحدد المحرك المناسب ويحوّل الملف."""
     outdir = src.parent
     ext = src.suffix.lower().lstrip(".")
@@ -379,6 +396,9 @@ def convert(src: Path, target: str) -> Path:
     if ext in IMAGE_EXTS:
         srcs = [src]  # صورة واحدة لكل رسالة
         return images_to_pdf(srcs, outdir) if target == "pdf" else images_to_docx(srcs, outdir)
+
+    if (ext, target) == ("pdf", "docx"):
+        return pdf_to_docx(src, outdir, progress_callback)
 
     if (ext, target) in CUSTOM:
         return CUSTOM[(ext, target)](src, outdir)
@@ -529,19 +549,50 @@ async def handle_convert(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     async with SEM:
         try:
-            result = await asyncio.wait_for(
-                asyncio.to_thread(convert, src, target), timeout=CONVERT_TIMEOUT
+            loop = asyncio.get_running_loop()
+            progress_queue = asyncio.Queue()
+
+            def report_progress(done, total):
+                loop.call_soon_threadsafe(progress_queue.put_nowait, (done, total))
+
+            timeout_seconds = CONVERT_TIMEOUT
+            if src.suffix.lower() == ".pdf" and target == "docx" and not page_has_text(src):
+                with fitz.open(src) as pdf:
+                    timeout_seconds = min(3600, max(CONVERT_TIMEOUT, len(pdf) * 3))
+            worker = asyncio.create_task(
+                asyncio.to_thread(convert, src, target, report_progress)
             )
+            deadline = loop.time() + timeout_seconds
+            last_status = None
+            while not worker.done():
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    done, total = await asyncio.wait_for(
+                        progress_queue.get(), timeout=min(15, remaining)
+                    )
+                    status = f"⏳ OCR قيد التنفيذ: {done}/{total} صفحة..."
+                except asyncio.TimeoutError:
+                    if loop.time() >= deadline:
+                        raise
+                    status = "⏳ ما زال التحويل جارياً؛ الملفات الكبيرة قد تستغرق عدة دقائق..."
+                if status != last_status:
+                    await query.edit_message_text(status)
+                    last_status = status
+            result = await worker
         except asyncio.TimeoutError:
-            await query.edit_message_text("⌛ استغرق التحويل وقتاً طويلاً وفشل. جرّب ملفاً أصغر.")
+            await query.edit_message_text("⌛ انتهت مهلة التحويل. أرسل الملف على أجزاء أصغر.")
             shutil.rmtree(workdir, ignore_errors=True)
             context.user_data.pop(token, None)
             return
         except Exception as e:
             log.exception("فشل التحويل")
             await query.edit_message_text(
-                f"❌ تعذّر التحويل: {e}\nجرّب صيغة أخرى أو أعد إرسال الملف."
+                f"❌ تعذّر التحويل: {e}\\nجرّب صيغة أخرى أو أعد إرسال الملف."
             )
+            shutil.rmtree(workdir, ignore_errors=True)
+            context.user_data.pop(token, None)
             return
 
     if result.stat().st_size > MAX_RESULT_BYTES:
