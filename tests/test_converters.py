@@ -217,5 +217,5 @@ def test_scanned_pdf_ocr_supports_more_than_300_pages(tmp_path, monkeypatch):
     out = pdf_to_docx(src, tmp_path, lambda done, total: progress.append((done, total)))
 
     assert out.exists()
-    assert len(Document(str(out)).paragraphs) == 301
+    assert sum(p.text == "OCR page" for p in Document(str(out)).paragraphs) == 301
     assert progress[-1] == (301, 301)
