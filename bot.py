@@ -143,8 +143,12 @@ def run_libreoffice(src: Path, target: str, outdir: Path) -> Path:
         produced = [p for p in outdir.glob(f"*.{target}") if p.is_file()]
         if produced:
             return produced[0]
-        if proc.returncode != 0:
-            log.debug("LibreOffice stderr: %s", proc.stderr.strip()[:300])
+        log.debug(
+            "LibreOffice conversion failed (exit=%s, stdout=%s, stderr=%s)",
+            proc.returncode,
+            proc.stdout.strip()[:500],
+            proc.stderr.strip()[:500],
+        )
     raise RuntimeError(f"فشل تحويل {src.name} إلى {target} عبر LibreOffice")
 
 
