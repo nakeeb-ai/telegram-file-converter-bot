@@ -134,7 +134,7 @@ def run_libreoffice(src: Path, target: str, outdir: Path) -> Path:
         cmd = [
             "soffice", "--headless",
             f"-env:UserInstallation={profile.resolve().as_uri()}",
-            f"--convert-to={convert_to}", f"--outdir={outdir}", str(src),
+            "--convert-to", convert_to, "--outdir", str(outdir), str(src),
         ]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
 
