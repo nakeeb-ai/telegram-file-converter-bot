@@ -128,11 +128,12 @@ def run_libreoffice(src: Path, target: str, outdir: Path) -> Path:
     outdir.mkdir(parents=True, exist_ok=True)
     profile = outdir / ".lo"
     profile.mkdir(exist_ok=True)
-    env = dict(os.environ, HOME=str(profile))
+    env = dict(os.environ)
 
     def attempt(convert_to: str) -> subprocess.CompletedProcess:
         cmd = [
-            "soffice", "--headless", "--norestore", "--invisible",
+            "soffice", "--headless",
+            f"-env:UserInstallation={profile.resolve().as_uri()}",
             f"--convert-to={convert_to}", f"--outdir={outdir}", str(src),
         ]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
