@@ -201,3 +201,21 @@ def test_convert_rejects_unknown_engine(tmp_path):
     # x.txt -> pdf مدعوم، لكن هدف غير موجود يجب أن يفشل بوضوح
     with pytest.raises(Exception):
         convert(src, "mp3")
+
+
+
+def test_scanned_pdf_ocr_supports_more_than_300_pages(tmp_path, monkeypatch):
+    src = tmp_path / "large-scan.pdf"
+    pdf = fitz.open()
+    for _ in range(301):
+        pdf.new_page(width=72, height=72)
+    pdf.save(src)
+    pdf.close()
+
+    monkeypatch.setattr(bot, "ocr_image", lambda *_args, **_kwargs: "OCR page")
+    progress = []
+    out = pdf_to_docx(src, tmp_path, lambda done, total: progress.append((done, total)))
+
+    assert out.exists()
+    assert len(Document(str(out)).paragraphs) == 301
+    assert progress[-1] == (301, 301)
