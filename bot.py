@@ -582,8 +582,11 @@ async def handle_convert(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
                     last_status = status
             result = await worker
         except asyncio.TimeoutError:
+            if "worker" in locals() and not worker.done():
+                worker.add_done_callback(lambda _: shutil.rmtree(workdir, ignore_errors=True))
+            else:
+                shutil.rmtree(workdir, ignore_errors=True)
             await query.edit_message_text("⌛ انتهت مهلة التحويل. أرسل الملف على أجزاء أصغر.")
-            shutil.rmtree(workdir, ignore_errors=True)
             context.user_data.pop(token, None)
             return
         except Exception as e:
