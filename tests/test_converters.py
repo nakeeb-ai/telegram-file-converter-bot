@@ -102,7 +102,7 @@ def test_txt_to_pdf_preserves_arabic(tmp_path):
     with fitz.open(out) as pdf:
         text = "".join(p.get_text() for p in pdf)
     # PDF text extraction may return RTL runs in reverse codepoint order.
-    assert "مرحبا" in text or ARABIC[::-1].split(" ")[-1] in text
+    assert "مرحبا" in text or ARABIC[::-1] in text
     assert any("\\u0600" <= char <= "\\u06ff" for char in text)
 
 
