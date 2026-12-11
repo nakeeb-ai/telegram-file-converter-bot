@@ -65,7 +65,7 @@ OCR_LANGS = os.getenv("OCR_LANGS", "ara+eng")
 MAX_PAGES = int(os.getenv("MAX_PAGES", "300"))
 MAX_OCR_PAGES = int(os.getenv("MAX_OCR_PAGES", "1000"))
 OCR_BATCH_PAGES = max(1, int(os.getenv("OCR_BATCH_PAGES", "20")))
-DPI = 200                             # دقة تحويل الصفحات إلى صور
+DPI = int(os.getenv("OCR_DPI", "150"))  # دقة أخف لتسريع OCR وتقليل الذاكرة
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -179,7 +179,7 @@ def ocr_pdf_pages(pdf: Path, outdir: Path):
             try:
                 pix.save(str(img_path))
                 del pix
-                text = ocr_image(str(img_path), lang=OCR_LANGS)
+                text = ocr_image(str(img_path), lang=OCR_LANGS, timeout=90)
             finally:
                 img_path.unlink(missing_ok=True)
             yield index + 1, total, text
@@ -204,7 +204,7 @@ def pdf_to_docx(src: Path, outdir: Path, progress_callback=None) -> Path:
         doc.add_paragraph(text)
         if done < total:
             doc.add_page_break()
-        if progress_callback and (done % OCR_BATCH_PAGES == 0 or done == total):
+        if progress_callback and (done % 5 == 0 or done == total):
             progress_callback(done, total)
     doc.save(out)
     return out
