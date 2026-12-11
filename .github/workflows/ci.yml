@@ -22,7 +22,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends \
             libreoffice-writer \
             tesseract-ocr tesseract-ocr-ara \
-            fonts-noto-core
+            fonts-noto-core fonts-hosny-amiri fonts-sil-scheherazade \
+            libreoffice-l10n-ar
 
       - name: Install Python dependencies
         run: |
@@ -36,4 +37,4 @@ jobs:
         run: python -m ruff check bot.py tests/
 
       - name: Run tests
-        run: python -m pytest -v
+        run: python -m pytest -v --log-cli-level=DEBUG
