@@ -1,10 +1,11 @@
-# صورة جاهزة للنشر في أي مكان يدعم Docker (Railway, Render, Fly.io, HF Spaces, VPS)
+# Docker image for Railway, Render, Fly.io, HF Spaces, and VPS deployments
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp
 
-# LibreOffice + كل لغات Tesseract + خطوط Noto لكل لغات العالم
+# LibreOffice, OCR engines, broad Unicode coverage, and an Amiri Arabic font.
+# Debian Trixie packages the Amiri font as fonts-hosny-amiri.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libreoffice \
         tesseract-ocr \
@@ -12,9 +13,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-noto \
         fonts-noto-cjk \
         fonts-noto-core \
-        fonts-noto-naskh-arabic \
         fonts-noto-ui-core \
-        fonts-amiri \
+        fonts-hosny-amiri \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -24,5 +24,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py .
 
-# التوكن يُمرَّر كمتغير بيئة: BOT_TOKEN
+# Set BOT_TOKEN as a private Railway service variable.
 CMD ["python", "bot.py"]
